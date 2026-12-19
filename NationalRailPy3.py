@@ -12,12 +12,14 @@ import socket
 import inflect
 import re
 import argparse
+import requests
 from PIL import ImageFont, Image, ImageDraw
 from luma.core.render import canvas
 from luma.core import cmdline
 from datetime import datetime
 from luma.core.image_composition import ImageComposition, ComposableImage
 from nredarwin.webservice import DarwinLdbSession
+from types import SimpleNamespace
 
 
 ###
@@ -129,6 +131,9 @@ requiredNamed.add_argument("-k", "--APIToken",
 requiredNamed.add_argument("-s", "--StationID",
                            help="The Station Code for the specific station you wish to display. View all codes here: https://www.nationalrail.co.uk/stations_destinations/48541.aspx",
                            type=str, required=True)
+requiredNamed.add_argument("-f", "--FilterStationID",
+                           help="The Station Code for the destination station you wish to display. View all codes here: https://www.nationalrail.co.uk/stations_destinations/48541.aspx",
+                           type=str, required=True)
 Args = parser.parse_args()
 socket.setdefaulttimeout(Args.RequestTimeout)
 # Calculates the size of the font based upon the settings the users used; to best maximise screen space.
@@ -201,26 +206,42 @@ class LiveTime(object):
     NextRetryDelay = Args.RequestLimit
 
     # * Change this method to implement your own API *
-    def __init__(self, Data, Index, serviceC):
-        self.Index = str(inflect.engine().ordinal(Index))
-        self.Destination = str(serviceC.destination_text).split("via")[0]
-        self.SchArrival = self.GetArrivalTime(Data)
-        # The text displayed showing the status of the train, ie, "On time", "Canceled" or "XX:XX"
-        self.ExptArrival = self.GetExpectedArrivalTime(Data)
-        self.DisplayTime = self.GetExptTime()
-        # The text displayed showing where the train will be stopping at along the way.
-        self.CallingAt = str([cp.location_name for cp in Data.subsequent_calling_points]).replace(']', '').replace('[',
-                                                                                                                   '').replace(
-            '\'', '')
-        self.Platform = str(serviceC.platform) if serviceC.platform != None else ""
-        self.ID = str(serviceC.service_id)
-        self.Operator = str(Data.operator_name)
-        # The main text displayed on the screen.
-        self.DisplayText = self.GetDisplayMessage()
+ def __init__(self, Data, Index):
+    self.Index = str(inflect.engine().ordinal(Index))
 
-        ## Currently not used in the program
-        #self.IsCancelled = str(Data.is_cancelled)
-        #self.DisruptionReason = str(Data.disruption_reason)
+    destinations = Data.get("destination") or []
+    dest_name = (
+        destinations[0].get("locationName", "") if destinations else ""
+    )
+    self.Destination = str(dest_name).split("via")[0].strip()
+
+    # Scheduled and Expected departure/arrival times
+    self.SchArrival = str(Data.get("std") or Data.get("sta") or "")
+    # Status text: "On time", "Cancelled", or "XX:XX"
+    self.ExptArrival = str(Data.get("etd") or Data.get("eta") or "")
+    self.DisplayTime = self.GetExptTime()
+
+    # Subsequent calling points (requires GetDepBoardWithDetails endpoint to populate)
+    calling_points = []
+    subsequent = Data.get("subsequentCallingPoints") or []
+    if subsequent and "callingPoint" in subsequent[0]:
+      calling_points = [
+          cp.get("locationName", "") for cp in subsequent[0]["callingPoint"]
+      ]
+    self.CallingAt = ", ".join(calling_points)
+
+    self.Platform = (
+        str(Data.get("platform")) if Data.get("platform") is not None else ""
+    )
+    self.ID = str(Data.get("serviceID", ""))
+    self.Operator = str(Data.get("operator", ""))
+
+    # The main text displayed on the screen.
+    self.DisplayText = self.GetDisplayMessage()
+
+    ## Currently not used in the program
+    # self.IsCancelled = str(Data.get("isCancelled", False))
+    # self.DisruptionReason = str(Data.get("cancelReason") or Data.get("delayReason") or "")
 
     # Gets the expected arrival time - if not known get departure time instead, else get scheduled.
     def GetExpectedArrivalTime(self, Data):
@@ -329,37 +350,65 @@ class LiveTime(object):
         LiveTime.LastUpdate = datetime.now()
         services = []
 
+        base_url = "https://api1.raildata.org.uk/1010-live-departure-board-dep1_2/LDBWS/api/20220120"
+        headers = {
+            "User-Agent": "TrainDepartureBoard",
+            "x-apikey": Args.APIToken,
+        }
+
         try:
-            darwin_sesh = DarwinLdbSession(wsdl="https://lite.realtime.nationalrail.co.uk/OpenLDBWS/wsdl.aspx",
-                                           api_key=Args.APIToken)
-            board = darwin_sesh.get_station_board(Args.StationID)
+            # 1. Fetch the station departure board
+            board_url = f"{base_url}/GetDepartureBoard/{Args.StationID}"
+            params = {
+                "numRows": 10,  # Fetch extra rows to allow for platform filtering
+                "filterCrs": Args.FilterStationID,
+                "filterType": "to",
+                "timeOffset": 0,
+                "timeWindow": 120,
+            }
+            response = requests.get(
+                board_url, headers=headers, params=params, timeout=10
+            )
+            response.raise_for_status()
+            board = response.json()
+
             global StationName
-            StationName = board.location_name
+            StationName = board.get("locationName", "")
+
+            train_services = board.get("trainServices") or []
 
             # Sort by the actual expected departure time, instead of the scheduled.
             if Args.SortByActual:
-                sorted_train_list = sorted(board.train_services, key=LiveTime.sort_key)
+                sorted_train_list = sorted(train_services, key=LiveTime.sort_key)
             else:
-                sorted_train_list = board.train_services
+                sorted_train_list = train_services
 
-            for serviceC in sorted_train_list:
+            for service in sorted_train_list:
                 if len(services) >= Args.NumberOfCards:
                     break
-                service = darwin_sesh.get_service_details(serviceC.service_id)
-                if (service.sta != None or service.std != None) and str(service.platform) not in Args.ExcludedPlatforms:
-                    services.append(LiveTime(service, len(services) + 1, serviceC))
+
+                platform = service.get("platform")
+                platform_str = str(platform) if platform is not None else ""
+
+                if (
+                    service.get("sta") is not None or service.get("std") is not None
+                ) and platform_str not in Args.ExcludedPlatforms:
+                    services.append(LiveTime(service, len(services) + 1))
 
             LiveTime.ConsecutiveErrors = 0
             LiveTime.NextRetryDelay = Args.RequestLimit
             return services
+
         except Exception as e:
             LiveTime.ConsecutiveErrors += 1
-            base_backoff = min(float(Args.RequestLimit) * (2 ** (LiveTime.ConsecutiveErrors - 1)), 300.0)
+            base_backoff = min(
+                float(Args.RequestLimit) * (2 ** (LiveTime.ConsecutiveErrors - 1)),
+                300.0,
+            )
             LiveTime.NextRetryDelay = base_backoff * random.uniform(0.85, 1.15)
             print("GetData() ERROR")
             print(str(e))
             return None
-
 
 ###
 # Below contains everything for the drawing on the board.
