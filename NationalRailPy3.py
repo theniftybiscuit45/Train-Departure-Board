@@ -206,42 +206,42 @@ class LiveTime(object):
     NextRetryDelay = Args.RequestLimit
 
     # * Change this method to implement your own API *
- def __init__(self, Data, Index):
-    self.Index = str(inflect.engine().ordinal(Index))
+    def __init__(self, Data, Index):
+        self.Index = str(inflect.engine().ordinal(Index))
 
-    destinations = Data.get("destination") or []
-    dest_name = (
+        destinations = Data.get("destination") or []
+        dest_name = (
         destinations[0].get("locationName", "") if destinations else ""
-    )
-    self.Destination = str(dest_name).split("via")[0].strip()
+        )
+        self.Destination = str(dest_name).split("via")[0].strip()
 
-    # Scheduled and Expected departure/arrival times
-    self.SchArrival = str(Data.get("std") or Data.get("sta") or "")
-    # Status text: "On time", "Cancelled", or "XX:XX"
-    self.ExptArrival = str(Data.get("etd") or Data.get("eta") or "")
-    self.DisplayTime = self.GetExptTime()
-
-    # Subsequent calling points (requires GetDepBoardWithDetails endpoint to populate)
-    calling_points = []
-    subsequent = Data.get("subsequentCallingPoints") or []
-    if subsequent and "callingPoint" in subsequent[0]:
-      calling_points = [
-          cp.get("locationName", "") for cp in subsequent[0]["callingPoint"]
-      ]
-    self.CallingAt = ", ".join(calling_points)
-
-    self.Platform = (
-        str(Data.get("platform")) if Data.get("platform") is not None else ""
-    )
-    self.ID = str(Data.get("serviceID", ""))
-    self.Operator = str(Data.get("operator", ""))
-
-    # The main text displayed on the screen.
-    self.DisplayText = self.GetDisplayMessage()
-
-    ## Currently not used in the program
-    # self.IsCancelled = str(Data.get("isCancelled", False))
-    # self.DisruptionReason = str(Data.get("cancelReason") or Data.get("delayReason") or "")
+        # Scheduled and Expected departure/arrival times
+        self.SchArrival = str(Data.get("std") or Data.get("sta") or "")
+        # Status text: "On time", "Cancelled", or "XX:XX"
+        self.ExptArrival = str(Data.get("etd") or Data.get("eta") or "")
+        self.DisplayTime = self.GetExptTime()
+    
+        # Subsequent calling points (requires GetDepBoardWithDetails endpoint to populate)
+        calling_points = []
+        subsequent = Data.get("subsequentCallingPoints") or []
+        if subsequent and "callingPoint" in subsequent[0]:
+          calling_points = [
+              cp.get("locationName", "") for cp in subsequent[0]["callingPoint"]
+          ]
+        self.CallingAt = ", ".join(calling_points)
+    
+        self.Platform = (
+            str(Data.get("platform")) if Data.get("platform") is not None else ""
+        )
+        self.ID = str(Data.get("serviceID", ""))
+        self.Operator = str(Data.get("operator", ""))
+    
+        # The main text displayed on the screen.
+        self.DisplayText = self.GetDisplayMessage()
+    
+        ## Currently not used in the program
+        # self.IsCancelled = str(Data.get("isCancelled", False))
+        # self.DisruptionReason = str(Data.get("cancelReason") or Data.get("delayReason") or "")
 
     # Gets the expected arrival time - if not known get departure time instead, else get scheduled.
     def GetExpectedArrivalTime(self, Data):
