@@ -358,7 +358,7 @@ class LiveTime(object):
 
         try:
             # 1. Fetch the station departure board
-            board_url = f"{base_url}/GetDepartureBoard/{Args.StationID}"
+            board_url = f"{base_url}/GetDepartureBoardWithDetails/{Args.StationID}"
             params = {
                 "numRows": 10,  # Fetch extra rows to allow for platform filtering
                 "filterCrs": Args.FilterStationID,
@@ -1044,7 +1044,7 @@ def Splash():
             draw.multiline_text((64, 10), "Departure Board", font=ImageFont.truetype(
                 "%s/resources/Bold.ttf" % (os.path.dirname(os.path.abspath(inspect.getfile(inspect.currentframe())))),
                 20), align="center")
-            draw.multiline_text((45, 35), "Version : 1.00 -  By J Coulson", font=ImageFont.truetype(
+            draw.multiline_text((45, 35), "Version : 1.00 -  By  J Coulson", font=ImageFont.truetype(
                 "%s/resources/Skinny.ttf" % (os.path.dirname(os.path.abspath(inspect.getfile(inspect.currentframe())))),
                 15), align="center")
         time.sleep(30)  # Wait such a long time to allow the device to startup and connect to a WIFI source first.
