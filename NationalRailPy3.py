@@ -358,7 +358,7 @@ class LiveTime(object):
 
         try:
             # 1. Fetch the station departure board
-            board_url = f"{base_url}/GetDepartureBoardWithDetails/{Args.StationID}"
+            board_url = f"{base_url}/GetDepBoardWithDetails/{Args.StationID}"
             params = {
                 "numRows": 10,  # Fetch extra rows to allow for platform filtering
                 "filterCrs": Args.FilterStationID,
